@@ -1,10 +1,10 @@
 {
   "name": "w-websocket-client",
-  "version": "1.0.101",
+  "version": "1.0.102",
   "main": "dist/w-websocket-client.umd.js",
   "dependencies": {
-    "ws": "^8.23.0",
-    "wsemi": "^1.9.95"
+    "ws": "^8.23.1",
+    "wsemi": "^1.9.102"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.34"
