@@ -1,11 +1,11 @@
 {
   "name": "w-websocket-client",
-  "version": "1.0.108",
+  "version": "1.0.109",
   "description": "在Node.js與瀏覽器建立WebSocket用戶端連線之封裝套件",
   "main": "dist/w-websocket-client.umd.js",
   "dependencies": {
     "ws": "^8.23.1",
-    "wsemi": "^1.9.109"
+    "wsemi": "^1.9.110"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
