@@ -130,7 +130,7 @@
 
     
 
-    <h4 class="name" id="WWebsocketClient"><span class="type-signature"></span>WWebsocketClient<span class="signature">(opt)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+    <h4 class="name" id="WWebsocketClient"><span class="type-signature"></span>WWebsocketClient<span class="signature">(opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -140,13 +140,18 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>建立WebSocket使用者(Node.js與Browser)端物件</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>建立WebSocket使用者(Node.js與Browser)端物件</p>
+<p>opt於建立時以wsemi getOptReader讀一次(只讀其自有屬性, 每鍵只取一次, 不寫回呼叫端之opt; 凍結之opt亦可); 其後改寫opt不影響已建立之連線</p>
+<p>一般之鍵給了而無效視為未給, 改用預設(opt.debug為true時以opt.funLog或console.warn提示, 不含傳入之值); 安全與資源相關之鍵(token、wsOptions)給了而無效即同步拋錯(Error, 訊息為固定詞彙不含傳入之值)</p>
+<p>網址與token: 未給token時網址原樣交給建構子(不加'/'、不加查詢); 給了token則以URL解析網址(須為含協定之絕對網址, 如ws:、wss:; 相對網址無法解析而回傳{ error }), 保留路徑與既有查詢(查詢中之空片段如'a=1&amp;&amp;b=2'之連續&amp;不保留), 移除既有之token參數後附加token參數(值以encodeURIComponent編碼, 空白為%20、+為%2B); ws+unix:網址不在支援範圍(ws以':'切分socket路徑與請求路徑, 附加之查詢可能併入socket路徑)</p>
+<p>事件: error之後不由本函數強制close(), ws與瀏覽器於連線失敗或中斷之各路徑(連線被拒、握手被拒或驗證失敗、框錯誤、超過maxPayload、握手逾時等)皆於error之後接著觸發close且只一次(本套件之測試逐路徑驗證); error與close之回呼皆需自行處理(例如重連); 回呼若拋錯, Node端之事件發射會中斷而可能使其後之事件(如close)未被發射, 回呼內須自行捕捉例外</p>
+<p>兩端之資料型別差異: Node端為ws, message之data為Buffer(文字框亦然, 以isBinary區分); 瀏覽器端為原生WebSocket, message之data為字串(文字框)或依opt.binaryType之Blob或ArrayBuffer(二進位框)</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WWebsocketClient.mjs.html">WWebsocketClient.mjs</a>, <a href="WWebsocketClient.mjs.html#line56">line 56</a>
+        <a href="WWebsocketClient.mjs.html">WWebsocketClient.mjs</a>, <a href="WWebsocketClient.mjs.html#line192">line 192</a>
     </li></ul></dd>
     
 
@@ -193,7 +198,42 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>import WSC from 'w-websocket-client/dist/w-websocket-client.umd.js'//optlet opt = {    url: 'ws://localhost:8080',    token: '*',    open: function() {        console.log('client: open')    },    close: function() {        console.log('client: close')    },    message: function(data) {        console.log('client: message', data)    },    error: function(err) {        console.log('client: error:', err)    },}//wsclet wsc = nullnew WSC(opt)    .then(function(w){        //save        wsc = w        //send        let data = 'abc'        wsc.send(data)    })</code></pre>
+    <pre class="prettyprint"><code>import WSC from 'w-websocket-client/dist/w-websocket-client.umd.js'
+
+//opt
+let opt = {
+    url: 'ws://localhost:8080',
+    token: '*',
+    open: function() {
+        console.log('client: open')
+
+        //send(須於open之後, 連線建立前呼叫send會拋錯)
+        wsc.send('abc')
+
+    },
+    close: function(code, reason) {
+        console.log('client: close', code, reason)
+    },
+    message: function(data, isBinary) {
+        console.log('client: message', data, isBinary)
+    },
+    error: function(err) {
+        console.log('client: error:', err)
+    },
+}
+
+//wsc, 同步回傳WebSocket實例, 或{ error }
+let wsc = new WSC(opt)
+if (wsc.error) {
+    console.log('can not create', wsc.error)
+}
+
+//Node端限制訊息大小與握手逾時, 並關閉壓縮
+let wsc2 = new WSC({
+    url: 'ws://localhost:8080/api',
+    token: 'a b+c',
+    wsOptions: { maxPayload: 1048576, handshakeTimeout: 10000, perMessageDeflate: false },
+})</code></pre>
 
 
 
@@ -210,6 +250,8 @@
 
         <th>Type</th>
 
+        
+        <th>Attributes</th>
         
 
         
@@ -237,10 +279,20 @@
             </td>
 
             
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
 
             
 
-            <td class="description last"><p>輸入設定參數物件</p>
+            <td class="description last"><p>輸入設定參數物件，須為一般物件，給了而非一般物件(陣列、函數、類別實例等)時拋錯(讀token時), 預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -303,7 +355,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入WebSocket伺服器ws網址，預設為'ws://localhost:8080'</p></td>
+            <td class="description last"><p>輸入WebSocket伺服器ws網址(ws:或wss:之絕對網址)，須為非空字串，無效(含非字串)改用預設'ws://localhost:8080'</p></td>
         </tr>
 
     
@@ -338,12 +390,10 @@
             
                 <td class="default">
                 
-                    <code>'*'</code>
-                
                 </td>
             
 
-            <td class="description last"><p>輸入使用者認證用token，預設為'*'</p></td>
+            <td class="description last"><p>輸入使用者認證用token，須為可經encodeURIComponent編碼之非空字串(含孤立代理碼元者無法編碼); 未給(undefined、null)則不附加token參數; 給了而無效拋Error('invalid opt.token: must be a non-empty well-formed string')</p></td>
         </tr>
 
     
@@ -366,6 +416,8 @@
             
                 <td class="attributes">
                 
+                    &lt;optional><br>
+                
 
                 
 
@@ -379,7 +431,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入監聽open函數</p></td>
+            <td class="description last"><p>輸入監聽open函數，格式為()=&gt;{}，建立時讀一次，非函數視為未給</p></td>
         </tr>
 
     
@@ -402,6 +454,8 @@
             
                 <td class="attributes">
                 
+                    &lt;optional><br>
+                
 
                 
 
@@ -415,7 +469,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入監聽close函數</p></td>
+            <td class="description last"><p>輸入監聽close函數，格式為(code, reason)=&gt;{}，code為數字之關閉碼(未帶關閉碼為1005，異常結束為1006)，reason為字串(Node端之Buffer以UTF-8轉字串)，建立時讀一次，非函數視為未給</p></td>
         </tr>
 
     
@@ -438,6 +492,8 @@
             
                 <td class="attributes">
                 
+                    &lt;optional><br>
+                
 
                 
 
@@ -451,7 +507,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入監聽message函數</p></td>
+            <td class="description last"><p>輸入監聽message函數，格式為(data, isBinary)=&gt;{}，isBinary為是否為二進位框(Node端取ws之isBinary，瀏覽器端為資料型別非字串)，data原樣傳出，建立時讀一次，非函數視為未給</p></td>
         </tr>
 
     
@@ -474,6 +530,8 @@
             
                 <td class="attributes">
                 
+                    &lt;optional><br>
+                
 
                 
 
@@ -487,7 +545,331 @@
                 </td>
             
 
-            <td class="description last"><p>輸入監聽error函數</p></td>
+            <td class="description last"><p>輸入監聽error函數，格式為(err)=&gt;{}，Node端為ws之Error，瀏覽器端為error事件物件，建立時讀一次，非函數視為未給; 之後不由本函數強制close()</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>wsOptions</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入轉交給ws之選項(只在Node端有作用，瀏覽器端之WebSocket無此類選項，給了即忽略)，須為一般物件；只轉交白名單maxPayload、perMessageDeflate、handshakeTimeout中給了之鍵(未給之鍵用ws之預設)，白名單外之鍵不轉交(opt.debug為true時警告); 給了而無效拋Error(訊息如'invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647')</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>maxPayload</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入單一訊息大小上限(位元組)，須為1至2147483647之整數(字串型數字依wsemi iseint轉為數值)；ws預設為104857600(100 MiB)，超過即由ws送出1009關閉連線(伺服端所見為1009; 用戶端先error、其後close事件之code為1006); 不收0(ws視為不限)與超過2147483647者(ws以32位元整數處理而溢位變成不限)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>perMessageDeflate</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入是否啟用壓縮擴充，只收布林(物件形式不收)；ws預設為true</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>handshakeTimeout</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入握手逾時毫秒，須為1至2147483647之整數；ws預設不逾時，逾時以Error('Opening handshake has timed out')觸發error並close</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>binaryType</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入瀏覽器端WebSocket之binaryType，只收'blob'、'arraybuffer'，未給或無效不設(平台預設為'blob')；只對以屬性接線之實例設定(瀏覽器之原生WebSocket，或注入之無on函數實例)，Node端之ws(以.on接線)忽略</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>WebSocket</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入WebSocket建構子(供注入，例如測試)，須為函數，未給或非函數視為未給，依環境取(瀏覽器端為getGlobal().WebSocket，其餘為ws)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否輸出警告布林值，須恰為true才生效，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，未給則用console.warn，預設null</p></td>
         </tr>
 
     
@@ -520,7 +902,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve為回傳連接成功的Websocket物件，reject回傳為無法連接</p>
+    <p>同步回傳WebSocket實例(Node端為ws之WebSocket，瀏覽器端為原生WebSocket，以send、close等收發與關閉)；無法建立(網址無法解析或建構子拋錯，可能因ie11安全性考量而被封鎖)時不拋錯，回傳{ error: 'can not new MixWS' }(不附原生錯誤，因其訊息可能含網址與token)</p>
 </div>
 
 
@@ -531,7 +913,7 @@
     </dt>
     <dd>
         
-<span class="param-type">Promise</span>
+<span class="param-type">Object</span>
 
 
 
@@ -562,7 +944,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 13 2026 15:41:06 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 15 2026 13:42:30 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
