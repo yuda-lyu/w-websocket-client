@@ -28,4 +28,4 @@
 - 測試: 6檔98案(`npm test`連跑3次皆98 passing);新測試對舊版src為15綠、83紅(15案為舊版亦通過之回歸護欄);eslint 0錯誤.
 - 機械變異(主控之mutcheck,測試指向6檔、`--bail`): 240項被殺232、存活8、無效1;8項存活皆等價(哨兵證明該處被測試走過而仍存活,見`experience.md`〈機械變異〉);另自訂變異30項全殺.
 - 真瀏覽器(無頭)35項檢查全過.
-- 下游預跑(以掛鉤把下游之匯入導向本庫新檔後跑其全套,不改下游): w-converws 259案全過; w-runqws 155案全過; w-comor-websocket 359案中19案紅,全為其用戶端自行`encodeURIComponent(token)`後,本套件再編碼成雙重編碼(特殊字元之token);於臨時副本去掉該處之編碼後359案全過(下游須於升版時同步調整,見`README.md`〈Breaking changes〉).下游測試若替換`ws`之原型(如攔截`send`),須讓本庫新檔與測試載入同一份`ws`(掛鉤以`HOOK_SAME_WS=1`處理),否則替換不生效而誤判紅.
+- 下游預跑(以掛鉤把下游之匯入導向本庫新檔後跑其全套,不改下游): w-conver-ws 259案全過; w-runq-ws 155案全過; w-comor-websocket 359案中19案紅,全為其用戶端自行`encodeURIComponent(token)`後,本套件再編碼成雙重編碼(特殊字元之token);於臨時副本去掉該處之編碼後359案全過(下游須於升版時同步調整,見`README.md`〈Breaking changes〉).下游測試若替換`ws`之原型(如攔截`send`),須讓本庫新檔與測試載入同一份`ws`(掛鉤以`HOOK_SAME_WS=1`處理),否則替換不生效而誤判紅.

@@ -14,7 +14,7 @@ A wrapper for websocket in nodejs and browser.
 ## 何時用 / 不適用
 - 適用:同一份程式要在 Node.js(經 `ws`)與瀏覽器(原生 `WebSocket`)建立用戶端連線
 - 適用:只需以 `open`、`message`、`close`、`error` 回呼收發原始訊息,使用者權杖以查詢字串帶入(給了 `token` 時,由本套件以 `URL` 解析 `url`,保留其路徑與既有查詢、移除既有之 `token` 參數,再附加 `token=` 與 `encodeURIComponent(token)`;**`token` 以原值傳入,不必也不得自行編碼**;未給 `token` 則 `url` 原樣交給底層,不附加任何查詢)
-- 不適用:不含伺服器端,也不做自動重連、遠端函數執行、廣播與分塊傳輸;需要這些請用 w-converws(含用戶端與伺服器端)
+- 不適用:不含伺服器端,也不做自動重連、遠端函數執行、廣播與分塊傳輸;需要這些請用 w-conver-ws(含用戶端與伺服器端)
 
 ## API 一覽
 <!-- wpt:api:start -->
