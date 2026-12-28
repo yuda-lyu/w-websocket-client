@@ -5,11 +5,11 @@
 ## 功能現況(對應規則帳本R1~R11)
 | 功能 | 狀態 | 規則 | 測試檔 |
 |---|---|---|---|
-| opt讀取(一次、不寫回、凍結opt可用、回呼以isfun讀) | 已做 | R1 | `test/unit-opt.test.mjs`, `test/unit-source-scan.test.mjs` |
-| url預設與寬鬆讀取 | 已做 | R2 | `test/unit-opt.test.mjs`, `test/api-url-token.test.mjs` |
+| opt讀取(每鍵一次、不寫回、凍結opt可用、回呼以isfun讀;嚴格鍵先判、警告後出,`debug`與`funLog`最後讀) | 已做 | R1 | `test/unit-opt.test.mjs`, `test/unit-source-scan.test.mjs` |
+| url(嚴格讀取:未給用預設,給了而無效即同步拋錯) | 已做 | R2 | `test/unit-opt.test.mjs`, `test/api-url-token.test.mjs` |
 | token(嚴格讀取、URL解析組裝、保留路徑與既有查詢、取代既有token、特殊字元) | 已做 | R3 | `test/unit-opt.test.mjs`, `test/api-url-token.test.mjs` |
 | wsOptions白名單(Node端) | 已做 | R4 | `test/unit-opt.test.mjs`, `test/api-wsoptions.test.mjs` |
-| `message(data, isBinary)`、`close(code, reason)` | 已做 | R5,R6 | `test/unit-events.test.mjs`, `test/api-events.test.mjs` |
+| `message(data, isBinary)`、`close(code, reason)`(reason含他realm之`ArrayBuffer`) | 已做 | R5,R6 | `test/unit-events.test.mjs`, `test/api-events.test.mjs` |
 | error之後不強制close(13條失敗路徑皆error一次、close恰一次;連線建立後伺服端中斷socket為無error、close一次) | 已做 | R7 | `test/api-events.test.mjs` |
 | binaryType、注入建構子、事件接線規則 | 已做 | R8,R9 | `test/unit-opt.test.mjs`, `test/unit-events.test.mjs` |
 | 回傳值(同步實例或`{ error }`)、無console輸出 | 已做 | R10,R11 | `test/unit-opt.test.mjs`, `test/unit-source-scan.test.mjs` |
@@ -24,9 +24,19 @@
 - `dist/`、`docs/`由發布流程產出,本輪未更新(使用`dist`者須待發布).
 
 ## 驗證
-- 2026-12-26:`ws` 升至 8.23.4(該套件之安全修正),`wsemi` 升至 1.9.127;程式未改,全套 98 案皆綠.
-- 本輪(2026-12修正輪wsc1022)經驗見`sgud/exp/experience.md`之〈2026-12修正輪〉.
-- 測試: 6檔98案(`npm test`連跑3次皆98 passing);新測試對舊版src為15綠、83紅(15案為舊版亦通過之回歸護欄);eslint 0錯誤.
-- 機械變異(主控之mutcheck,測試指向6檔、`--bail`): 240項被殺232、存活8、無效1;8項存活皆等價(哨兵證明該處被測試走過而仍存活,見`experience.md`〈機械變異〉);另自訂變異30項全殺.
-- 真瀏覽器(無頭)35項檢查全過.
-- 下游預跑(以掛鉤把下游之匯入導向本庫新檔後跑其全套,不改下游): w-conver-ws 259案全過; w-runq-ws 155案全過; w-comor-websocket 359案中19案紅,全為其用戶端自行`encodeURIComponent(token)`後,本套件再編碼成雙重編碼(特殊字元之token);於臨時副本去掉該處之編碼後359案全過(下游須於升版時同步調整,見`README.md`〈Breaking changes〉).下游測試若替換`ws`之原型(如攔截`send`),須讓本庫新檔與測試載入同一份`ws`(掛鉤以`HOOK_SAME_WS=1`處理),否則替換不生效而誤判紅.
+- 現行版本1.0.123(`ws` 8.23.4、`wsemi` 1.9.129);工作區另有晚於1.0.123之改動(下列wc1742).
+- 測試: 6檔109案,`npm test`全綠;eslint 0錯誤.
+- wsc1022(2026-12修正輪)之驗證,wc1742未重做者:
+  - 機械變異(主控之mutcheck,測試指向6檔、`--bail`): 240項被殺232、存活8、無效1;8項存活皆等價(見`experience.md`〈機械變異〉);另自訂變異30項全殺.
+  - 真瀏覽器(無頭)35項檢查全過.
+  - 下游預跑見下〈下游預跑(wsc1022)〉.
+
+### wc1742(2026-12-28)
+- `url`改為嚴格鍵;嚴格鍵先判、警告後出;`wsOptions`內之`debug`、`funLog`不讀;他realm之`ArrayBuffer`關閉原因轉為字串;README之`binaryType`與字串型數字依實際行為改寫.
+- 對舊版src: 新測試101綠、8紅;舊測試對新版src僅「url無效改用預設」一案紅(刻意變更).
+- 新舊對拍: 有效輸入19,850筆0處不同;舊版即拋錯者12,906筆訊息皆同.
+- 機械變異(只含改動行): 57項被殺52、存活5皆等價(哨兵).
+- 未做: 真瀏覽器與下游預跑(下游四套件以讀碼確認不會把無效之`url`交給本套件).
+
+### 下游預跑(wsc1022)
+- 以掛鉤把下游之匯入導向本庫新檔後跑其全套,不改下游: w-conver-ws 259案全過; w-runq-ws 155案全過; w-comor-websocket 359案中19案紅,全為其用戶端自行`encodeURIComponent(token)`後,本套件再編碼成雙重編碼(特殊字元之token);於臨時副本去掉該處之編碼後359案全過(w-comor-websocket 1.1.79之用戶端已改傳原值).下游測試若替換`ws`之原型(如攔截`send`),須讓本庫新檔與測試載入同一份`ws`(掛鉤以`HOOK_SAME_WS=1`處理),否則替換不生效而誤判紅.

@@ -4,12 +4,21 @@ import getEnv from 'wsemi/src/getEnv.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import isab from 'wsemi/src/isab.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 
 //DEF_URL, 預設網址
 let DEF_URL = 'ws://localhost:8080'
+
+
+//KEYS_STRICT, opt之嚴格鍵: 給了而無效即同步拋錯
+let KEYS_STRICT = ['token', 'wsOptions', 'url']
+
+
+//KEYS_LOOSE, opt之一般鍵: 給了而無效視為未給; 於opt.debug與opt.funLog之前讀取, 新增opt之鍵須列入本清單或KEYS_STRICT
+let KEYS_LOOSE = ['open', 'close', 'message', 'error', 'binaryType', 'WebSocket']
 
 
 //WS_KEYS, opt.wsOptions之白名單(只在Node端有作用, 轉交給ws; 其餘之鍵不轉交)
@@ -48,13 +57,13 @@ function joinToken(url, token) {
 }
 
 
-//reasonStr, close之reason轉字串: ws給Buffer(以UTF-8轉字串, 不剝除BOM), 字串原樣, 其餘為空字串
+//reasonStr, close之reason轉字串: ws給Buffer(以UTF-8轉字串, 不剝除BOM), 字串原樣, ArrayBuffer與其視圖同Buffer(不限本realm者), 其餘(含SharedArrayBuffer)為空字串
 function reasonStr(r) {
     if (typeof r === 'string') {
         return r
     }
     try {
-        if (r instanceof ArrayBuffer || ArrayBuffer.isView(r)) {
+        if (isab(r) || ArrayBuffer.isView(r)) {
             return new TextDecoder('utf-8', { ignoreBOM: true }).decode(r)
         }
     }
@@ -74,14 +83,14 @@ function pick(ev, key) {
 }
 
 
-//readWsOptions, 讀opt.wsOptions之白名單(給了才轉交; 給了而無效即拋錯, 訊息為固定詞彙不含傳入之值): 回傳新建之一般物件, 未給任何鍵回傳null
-function readWsOptions(rd) {
-    let w = rd.strict('wsOptions', undefined, isPlainObj, 'a plain object')
+//readWsOptions, 讀opt.wsOptions之白名單(給了才轉交; 給了而無效即拋錯, 訊息為固定詞彙不含傳入之值): 回傳{ wsOptions, extra }, wsOptions為新建之一般物件(未給任何鍵為null), extra為是否有白名單外之鍵(由呼叫端於嚴格鍵皆有效後才警告)
+function readWsOptions(rds) {
+    let w = rds.strict('wsOptions', undefined, isPlainObj, 'a plain object')
     if (w === undefined) {
-        return null
+        return { wsOptions: null, extra: false }
     }
 
-    //白名單外之鍵: debug時警告(不含鍵名與值)
+    //extra, 是否有白名單外之鍵
     let extra = false
     try {
         extra = Object.keys(w).some((k) => !WS_KEYS.includes(k))
@@ -89,12 +98,9 @@ function readWsOptions(rd) {
     catch (err) {
         //讀取拋錯視為無白名單外之鍵(extra維持false)
     }
-    if (extra) {
-        rd.warn('wsOptions', 'an object with only the keys ' + WS_KEYS.slice(0, -1).join(', ') + ' and ' + WS_KEYS[WS_KEYS.length - 1])
-    }
 
-    //以wsOptions自身為opt再讀一次(嚴格), 錯誤訊息補上wsOptions前綴
-    let rw = getOptReader('w-websocket-client WWebsocketClient wsOptions', w)
+    //以wsOptions自身為opt再讀一次(嚴格), 錯誤訊息補上wsOptions前綴; nested使wsOptions內之debug與funLog不被讀取
+    let rw = getOptReader('w-websocket-client WWebsocketClient wsOptions', w, { nested: true })
     let withPrefix = (fn) => {
         try {
             return fn()
@@ -116,7 +122,7 @@ function readWsOptions(rd) {
     if (handshakeTimeout !== undefined) {
         o.handshakeTimeout = handshakeTimeout
     }
-    return Object.keys(o).length > 0 ? o : null
+    return { wsOptions: Object.keys(o).length > 0 ? o : null, extra }
 }
 
 
@@ -125,7 +131,7 @@ function readWsOptions(rd) {
  *
  * opt於建立時以wsemi getOptReader讀一次(只讀其自有屬性, 每鍵只取一次, 不寫回呼叫端之opt; 凍結之opt亦可); 其後改寫opt不影響已建立之連線
  *
- * 一般之鍵給了而無效視為未給, 改用預設(opt.debug為true時以opt.funLog或console.warn提示, 不含傳入之值); 安全與資源相關之鍵(token、wsOptions)給了而無效即同步拋錯(Error, 訊息為固定詞彙不含傳入之值)
+ * token、wsOptions、url給了而無效即同步拋錯(Error, 訊息為固定詞彙不含傳入之值), 依此順序檢查而報第一個, 先於建立連線與任何警告; 其餘各鍵給了而無效視為未給, 改用預設(opt.debug為true時以opt.funLog或console.warn提示, 不含傳入之值). opt.debug與opt.funLog於其餘各鍵之後才讀取
  *
  * 網址與token: 未給token時網址原樣交給建構子(不加'/'、不加查詢); 給了token則以URL解析網址(須為含協定之絕對網址, 如ws:、wss:; 相對網址無法解析而回傳{ error }), 保留路徑與既有查詢(查詢中之空片段如'a=1&&b=2'之連續&不保留), 移除既有之token參數後附加token參數(值以encodeURIComponent編碼, 空白為%20、+為%2B); ws+unix:網址不在支援範圍(ws以':'切分socket路徑與請求路徑, 附加之查詢可能併入socket路徑)
  *
@@ -133,8 +139,8 @@ function readWsOptions(rd) {
  *
  * 兩端之資料型別差異: Node端為ws, message之data為Buffer(文字框亦然, 以isBinary區分); 瀏覽器端為原生WebSocket, message之data為字串(文字框)或依opt.binaryType之Blob或ArrayBuffer(二進位框)
  *
- * @param {Object} [opt] 輸入設定參數物件，須為一般物件，給了而非一般物件(陣列、函數、類別實例等)時拋錯(讀token時), 預設{}
- * @param {String} [opt.url='ws://localhost:8080'] 輸入WebSocket伺服器ws網址(ws:或wss:之絕對網址)，須為非空字串，無效(含非字串)改用預設'ws://localhost:8080'
+ * @param {Object} [opt] 輸入設定參數物件，須為一般物件，給了而非一般物件(陣列、函數、類別實例等)時拋Error('invalid opt: must be a readable object'), 預設{}
+ * @param {String} [opt.url='ws://localhost:8080'] 輸入WebSocket伺服器ws網址(ws:或wss:之絕對網址)，須為非空字串；未給(undefined、null)用預設'ws://localhost:8080'；給了而無效(非字串、空字串)拋Error('invalid opt.url: must be a non-empty string')，不改用預設；為非空字串而無法解析或協定不符者不拋錯，由建構子決定，失敗時回傳{ error }(見回傳值)
  * @param {String} [opt.token] 輸入使用者認證用token，須為可經encodeURIComponent編碼之非空字串(含孤立代理碼元者無法編碼); 未給(undefined、null)則不附加token參數; 給了而無效拋Error('invalid opt.token: must be a non-empty well-formed string')
  * @param {Function} [opt.open] 輸入監聽open函數，格式為()=>{}，建立時讀一次，非函數視為未給
  * @param {Function} [opt.close] 輸入監聽close函數，格式為(code, reason)=>{}，code為數字之關閉碼(未帶關閉碼為1005，異常結束為1006)，reason為字串(Node端之Buffer以UTF-8轉字串)，建立時讀一次，非函數視為未給
@@ -143,7 +149,7 @@ function readWsOptions(rd) {
  * @param {Object} [opt.wsOptions] 輸入轉交給ws之選項(只在Node端有作用，瀏覽器端之WebSocket無此類選項，給了即忽略)，須為一般物件；只轉交白名單maxPayload、perMessageDeflate、handshakeTimeout中給了之鍵(未給之鍵用ws之預設)，白名單外之鍵不轉交(opt.debug為true時警告); 給了而無效拋Error(訊息如'invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647')
  * @param {Number} [opt.wsOptions.maxPayload] 輸入單一訊息大小上限(位元組)，須為1至2147483647之整數(字串型數字依wsemi iseint轉為數值)；ws預設為104857600(100 MiB)，超過即由ws送出1009關閉連線(伺服端所見為1009; 用戶端先error、其後close事件之code為1006); 不收0(ws視為不限)與超過2147483647者(ws以32位元整數處理而溢位變成不限)
  * @param {Boolean} [opt.wsOptions.perMessageDeflate] 輸入是否啟用壓縮擴充，只收布林(物件形式不收)；ws預設為true
- * @param {Number} [opt.wsOptions.handshakeTimeout] 輸入握手逾時毫秒，須為1至2147483647之整數；ws預設不逾時，逾時以Error('Opening handshake has timed out')觸發error並close
+ * @param {Number} [opt.wsOptions.handshakeTimeout] 輸入握手逾時毫秒，須為1至2147483647之整數(字串型數字依wsemi iseint轉為數值)；ws預設不逾時，逾時以Error('Opening handshake has timed out')觸發error並close
  * @param {String} [opt.binaryType] 輸入瀏覽器端WebSocket之binaryType，只收'blob'、'arraybuffer'，未給或無效不設(平台預設為'blob')；只對以屬性接線之實例設定(瀏覽器之原生WebSocket，或注入之無on函數實例)，Node端之ws(以.on接線)忽略
  * @param {Function} [opt.WebSocket] 輸入WebSocket建構子(供注入，例如測試)，須為函數，未給或非函數視為未給，依環境取(瀏覽器端為getGlobal().WebSocket，其餘為ws)
  * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false
@@ -193,26 +199,34 @@ function WWebsocketClient(opt) {
     let wsc = null //WebSocket
 
 
-    //rd, opt於建立時讀取一次, 不寫回呼叫端之opt
-    let rd = getOptReader('w-websocket-client WWebsocketClient', opt, {
-        known: ['url', 'token', 'open', 'close', 'message', 'error', 'wsOptions', 'binaryType', 'WebSocket'],
-    })
-
-
-    //url, 未給或無效用預設
-    let url = rd('url', DEF_URL, isestr, 'a non-empty string', `'${DEF_URL}'`)
+    //rds, 讀嚴格鍵之讀取器, 不寫回呼叫端之opt: nested使其不讀opt.debug與opt.funLog且不輸出警告, 故嚴格鍵無效而拋錯時沒有任何警告先輸出(未宣告鍵之提示於rd建立時才輸出)
+    let rds = getOptReader('w-websocket-client WWebsocketClient', opt, { nested: true })
 
 
     //token, 安全相關(影響網址傳給伺服器之識別): 未給為undefined, 給了而無效即拋錯
-    let token = rd.strict('token', undefined, isEncodable, 'a non-empty well-formed string')
+    let token = rds.strict('token', undefined, isEncodable, 'a non-empty well-formed string')
 
 
     //isBrowser
     let isBrowser = getEnv().isBrowser
 
 
-    //wsOptions, 只在Node端有作用(瀏覽器端忽略, 不驗證)
-    let wsOptions = isBrowser ? null : readWsOptions(rd)
+    //wsOptions, 只在Node端有作用(瀏覽器端忽略, 不讀取亦不驗證)
+    let { wsOptions, extra } = isBrowser ? { wsOptions: null, extra: false } : readWsOptions(rds)
+
+
+    //url, 連線目標: 未給用預設, 給了而無效即拋錯(不改連預設網址)
+    let url = rds.strict('url', DEF_URL, isestr, 'a non-empty string')
+
+
+    //rd, 讀一般鍵之讀取器, 不寫回呼叫端之opt: 依序讀KEYS_LOOSE各鍵、opt.debug、opt.funLog, 嚴格鍵已由rds讀過而不再讀, 每鍵只讀一次
+    let rd = getOptReader('w-websocket-client WWebsocketClient', opt, { keys: KEYS_LOOSE, known: [...KEYS_STRICT, ...KEYS_LOOSE] })
+
+
+    //wsOptions白名單外之鍵: debug時警告(不含鍵名與值)
+    if (extra) {
+        rd.warn('wsOptions', 'an object with only the keys ' + WS_KEYS.slice(0, -1).join(', ') + ' and ' + WS_KEYS[WS_KEYS.length - 1])
+    }
 
 
     //回呼, 建立時讀一次

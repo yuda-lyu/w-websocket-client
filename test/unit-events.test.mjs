@@ -1,4 +1,5 @@
 import assert from 'assert'
+import vm from 'vm'
 import WSC from '../src/WWebsocketClient.mjs'
 import { makeFakeAttr, makeFakeOn, withBrowserEnv } from './tools/fakeWs.mjs'
 import { recorder } from './tools/wsHelper.mjs'
@@ -6,6 +7,22 @@ import { recorder } from './tools/wsHelper.mjs'
 
 //事件接線與事件參數(以假建構子, 不連網)
 //  D5 message(data, isBinary)、D6 close(code, reason)、D7 error不強制close()、D9 事件之接法
+
+
+//foreignBuffer, 他realm之ArrayBuffer(內容為abc); 先確認其確非本realm者
+function foreignBuffer() {
+    let ab = vm.runInNewContext('new Uint8Array([97, 98, 99]).buffer')
+    assert.ok(!(ab instanceof ArrayBuffer))
+    return ab
+}
+
+
+//sharedBuffer, SharedArrayBuffer(內容為abc)
+function sharedBuffer() {
+    let sab = new SharedArrayBuffer(3)
+    new Uint8Array(sab).set([97, 98, 99])
+    return sab
+}
 
 
 describe('unit-events', function() {
@@ -77,6 +94,13 @@ describe('unit-events', function() {
                 [4006, ''],
                 [undefined, ''],
             ])
+        })
+
+        it('close: reason為他realm之ArrayBuffer時同樣以UTF-8轉字串; SharedArrayBuffer為空字串', function() {
+            let { rec, inst } = setup()
+            inst.onclose({ code: 4000, reason: foreignBuffer() })
+            inst.onclose({ code: 4001, reason: sharedBuffer() })
+            assert.deepStrictEqual(rec.of('close').map((e) => e.args), [[4000, 'abc'], [4001, '']])
         })
 
         it('error: 原樣交出事件物件, 且不強制呼叫close()', function() {
@@ -171,6 +195,13 @@ describe('unit-events', function() {
             inst.emit('close', 4003, new Uint8Array(Buffer.from('ab 中')).buffer)
             inst.emit('close', 4004, new DataView(new Uint8Array(Buffer.from('cd')).buffer))
             assert.deepStrictEqual(rec.of('close').map((e) => e.args), [[4003, 'ab 中'], [4004, 'cd']])
+        })
+
+        it('close: reason為他realm之ArrayBuffer時同樣以UTF-8轉字串; SharedArrayBuffer為空字串', function() {
+            let { rec, inst } = setup()
+            inst.emit('close', 4000, foreignBuffer())
+            inst.emit('close', 4001, sharedBuffer())
+            assert.deepStrictEqual(rec.of('close').map((e) => e.args), [[4000, 'abc'], [4001, '']])
         })
 
         it('close: reason(Buffer)以UTF-8轉字串; 空、未給為空字串; 字串原樣', function() {

@@ -41,5 +41,13 @@
 - 以`NODE_OPTIONS=--import=<掛鉤>`加`module.registerHooks`之`resolve`掛鉤,把解析結果結尾為`/node_modules/w-websocket-client/src/WWebsocketClient.mjs`者導向本庫新檔;命中以附加寫入之紀錄檔計數(平行worker各自寫,不能只印行程內計數).先以「下游node_modules之舊檔URL → isNew」之正例與「不掛掛鉤 → 舊版」之對照驗掛鉤真的生效.
 - 下游以其自身之根為工作目錄、經測試閘(`quiet-run --lock`)跑其全套.
 
+## 2026-12-28 修正輪(wc1742,依兩件外審與連線目標之裁定)
+
+- **`getOptReader`給了`known`者,只加`keys`做不到「嚴格鍵先判、警告後出」**:未宣告鍵之提示於建立讀取器當下即輸出,而嚴格鍵要等其後呼叫`rd.strict`才拋錯(實測: `{ debug: true, token: '', extra: 1 }`仍先輸出`unknown option`).改為兩個讀取器:先以`{ nested: true }`(不讀`debug`、`funLog`,不警告)讀嚴格鍵,通過後才建讀一般鍵者.各鍵分屬其一,故仍只讀一次;瀏覽器端忽略之`wsOptions`也不必為了預讀而被讀到.
+- 不採另兩種作法: 以`rd.rest`取快照再建第二個讀取器,會讀到未宣告鍵之值(原本只列鍵名);同一opt建兩個一般讀取器,`debug`、`funLog`會各讀兩次.
+- 判定`ArrayBuffer`用wsemi `isab`(以內部槽判定).`SharedArrayBuffer`對`instanceof ArrayBuffer`與`isab`皆為否,改判定方式不影響它;Node之`TextDecoder`其實解得開,仍維持空字串,因兩種底層都不會給.
+- 修前紅若會走到預設網址,會真的連本機之8080埠:凡「應拋錯」之案一律注入替身建構子.
+- 新舊對拍之分組:①有效輸入,全部紀錄(建構引數、事件、警告、回傳)須相同;②舊版即拋錯者,訊息須相同且新版無警告;③只有`url`無效者,須拋新訊息.嚴格鍵把`url`排在最後,②才成立.另植入四種差異確認三組各自驗得出來.
+
 ## 待後續嘗試
 - 若要改善「回呼拋錯使後續事件未發射」,須另案討論:是否包覆回呼並以`error`回報,屬行為變更.

@@ -10,7 +10,10 @@ import { makeFakeAttr, makeFakeOn, makeBoom, withBrowserEnv } from './tools/fake
 
 let TAG = '[w-websocket-client WWebsocketClient]'
 let MSG_TOKEN = 'invalid opt.token: must be a non-empty well-formed string'
+let MSG_URL = 'invalid opt.url: must be a non-empty string'
+let MSG_WSOPT = 'invalid opt.wsOptions: must be a plain object'
 let MSG_OPT = 'invalid opt: must be a readable object'
+let MSG_EXTRA = 'invalid opt.wsOptions: must be an object with only the keys maxPayload, perMessageDeflate and handshakeTimeout, ignored'
 let DEF_URL = 'ws://localhost:8080'
 
 
@@ -18,6 +21,23 @@ function mk(extra = {}) {
     let F = makeFakeAttr()
     let opt = { WebSocket: F.Ctor, ...extra }
     return { F, opt }
+}
+
+
+//tracked, 以存取器給出各鍵之opt, order依序紀錄被讀取之鍵名
+function tracked(kv) {
+    let order = []
+    let opt = {}
+    for (let k of Object.keys(kv)) {
+        Object.defineProperty(opt, k, {
+            enumerable: true,
+            get() {
+                order.push(k)
+                return kv[k]
+            },
+        })
+    }
+    return { opt, order }
 }
 
 
@@ -56,14 +76,64 @@ describe('unit-opt', function() {
             assert.deepStrictEqual(F.instances[0].args, [DEF_URL])
         })
 
-        it('url無效(非字串、空字串、包裝物件)改用預設網址, debug時以funLog警告且不含傳入之值', function() {
-            for (let u of [123, '', {}, [], true, new String('ws://x:1'), () => 'ws://x:1']) {
+        it('url為undefined、null: 視為未給, 以預設網址建立, debug時不警告', function() {
+            for (let u of [undefined, null]) {
                 let msgs = []
                 getOptReader.resetWarned()
                 let { F, opt } = mk({ url: u, debug: true, funLog: (m) => msgs.push(m) })
                 new WSC(opt)
                 assert.deepStrictEqual(F.instances[0].args, [DEF_URL])
-                assert.deepStrictEqual(msgs, [`${TAG} invalid opt.url: must be a non-empty string, using default '${DEF_URL}'`])
+                assert.deepStrictEqual(msgs, [])
+            }
+        })
+
+        it('url給了而無效(非字串、空字串、包裝物件、讀取拋錯)同步拋固定詞彙之錯誤, 訊息不含傳入之值, 不改用預設網址, 不建構連線, 不輸出警告', function() {
+            let boom = {
+                get url() {
+                    throw new Error('secret-boom')
+                },
+            }
+            let bads = [123, 0, true, false, '', {}, [], ['ws://x:1'], new String('ws://x:1'), new URL('ws://x:1'), () => 'ws://x:1', Symbol('ws://x:1'), 10n]
+            let opts = [...bads.map((u) => ({ url: u })), Object.defineProperties({}, Object.getOwnPropertyDescriptors(boom))]
+            for (let o of opts) {
+                for (let extra of [{}, { token: 'tk' }]) {
+                    let msgs = []
+                    getOptReader.resetWarned()
+                    let F = makeFakeAttr()
+                    let opt = Object.defineProperties({ WebSocket: F.Ctor, debug: true, funLog: (m) => msgs.push(m), ...extra }, Object.getOwnPropertyDescriptors(o))
+                    assert.throws(() => new WSC(opt), (err) => {
+                        return err instanceof Error && err.message === MSG_URL
+                    })
+                    assert.strictEqual(F.instances.length, 0)
+                    assert.deepStrictEqual(msgs, [])
+                }
+            }
+        })
+
+        it('url無效於瀏覽器環境同樣拋錯, 不建構連線', function() {
+            let F = makeFakeAttr()
+            assert.throws(() => withBrowserEnv(F.Ctor, () => new WSC({ url: 123 })), (err) => err.message === MSG_URL)
+            assert.strictEqual(F.instances.length, 0)
+        })
+
+        it('url為非空字串而無法解析或協定不符: 不拋錯, 由建構子決定, 失敗時回傳{ error }', function() {
+            for (let u of [' ', 'not a url', 'ftp://h:1']) {
+                let B = makeBoom()
+                assert.deepStrictEqual(new WSC({ WebSocket: B.Ctor, url: u }), { error: 'can not new MixWS' })
+                assert.deepStrictEqual(B.calls, [[u]])
+            }
+        })
+
+        it('多個嚴格鍵同時無效: 依token、wsOptions、url之順序報第一個', function() {
+            let bad = { token: '', wsOptions: 'x', url: '' }
+            let cases = [
+                [bad, MSG_TOKEN],
+                [{ ...bad, token: 'tk' }, MSG_WSOPT],
+                [{ ...bad, token: 'tk', wsOptions: {} }, MSG_URL],
+            ]
+            for (let [o, msg] of cases) {
+                let { opt } = mk(o)
+                assert.throws(() => new WSC(opt), (err) => err.message === msg, msg)
             }
         })
 
@@ -242,6 +312,74 @@ describe('unit-opt', function() {
             inst.onopen({})
             inst.onopen({})
             assert.deepStrictEqual(opened, ['first', 'first'])
+        })
+
+        it('讀取順序: debug與funLog晚於全部業務鍵, 每鍵恰讀一次; 未宣告之鍵只列鍵名不讀值', function() {
+            let F = makeFakeAttr()
+            let msgs = []
+            let { opt, order } = tracked({
+                debug: true,
+                funLog: (m) => msgs.push(m),
+                nmae: 'x',
+                binaryType: 'blob',
+                WebSocket: F.Ctor,
+                error() {},
+                close() {},
+                message() {},
+                open() {},
+                wsOptions: { maxPayload: 5 },
+                token: 'tk',
+                url: 'ws://h:8080',
+            })
+            new WSC(opt)
+            assert.strictEqual(F.instances.length, 1)
+            assert.deepStrictEqual(order.slice(-2), ['debug', 'funLog'])
+            assert.deepStrictEqual([...order].sort(), ['WebSocket', 'binaryType', 'close', 'debug', 'error', 'funLog', 'message', 'open', 'token', 'url', 'wsOptions'])
+            assert.deepStrictEqual(msgs, [`${TAG} invalid opt.nmae: unknown option, ignored`])
+        })
+
+        it('嚴格鍵(token、wsOptions、url)無效而拋錯: 不輸出任何警告, 不讀debug與funLog', function() {
+            //其餘各鍵給了會引起警告者: 未宣告之鍵、非函數之回呼、非預期之binaryType、wsOptions白名單外之鍵(WebSocket一律給替身, 不建立真連線)
+            let F = makeFakeAttr()
+            let noisy = { WebSocket: F.Ctor, nmae: 'x', open: 'x', close: 'x', message: 'x', error: 'x', binaryType: 'x', wsOptions: { headers: {} } }
+            let cases = [
+                [{ token: '' }, MSG_TOKEN],
+                [{ url: '' }, MSG_URL],
+                [{ wsOptions: 'x' }, MSG_WSOPT],
+                [{ wsOptions: { headers: {}, maxPayload: 0 } }, 'invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647'],
+                [{ wsOptions: { headers: {}, perMessageDeflate: 1 } }, 'invalid opt.wsOptions.perMessageDeflate: must be a boolean'],
+                [{ wsOptions: { headers: {}, handshakeTimeout: 0 } }, 'invalid opt.wsOptions.handshakeTimeout: must be an integer from 1 to 2147483647'],
+            ]
+            for (let [bad, msg] of cases) {
+                let msgs = []
+                getOptReader.resetWarned()
+                let { opt, order } = tracked({ debug: true, funLog: (m) => msgs.push(m), ...noisy, ...bad })
+                assert.throws(() => new WSC(opt), (err) => err.message === msg, msg)
+                assert.deepStrictEqual(msgs, [], msg)
+                assert.ok(!order.includes('debug') && !order.includes('funLog'), msg)
+            }
+            assert.strictEqual(F.instances.length, 0)
+        })
+
+        it('嚴格鍵皆有效時之警告依序為: 未宣告之鍵、wsOptions白名單外之鍵、其餘各鍵', function() {
+            let msgs = []
+            let F = makeFakeAttr()
+            new WSC({
+                WebSocket: F.Ctor,
+                debug: true,
+                funLog: (m, info) => msgs.push([m, info.reason, info.key]),
+                binaryType: 'x',
+                open: 'x',
+                wsOptions: { headers: {}, maxPayload: 5 },
+                nmae: 'x',
+            })
+            assert.deepStrictEqual(msgs, [
+                [`${TAG} invalid opt.nmae: unknown option, ignored`, 'unknown', 'nmae'],
+                [`${TAG} ${MSG_EXTRA}`, 'invalid', 'wsOptions'],
+                [`${TAG} invalid opt.open: must be a function, using default none`, 'invalid', 'open'],
+                [`${TAG} invalid opt.binaryType: must be one of 'blob', 'arraybuffer', using default null`, 'invalid', 'binaryType'],
+            ])
+            assert.deepStrictEqual(F.instances[0].args, [DEF_URL, { maxPayload: 5 }])
         })
 
         it('回呼為非函數: 事件觸發時不拋錯', function() {
@@ -431,6 +569,31 @@ describe('unit-opt', function() {
             let { opt: o3 } = mk({ debug: true, funLog: (m) => msgs3.push(m), wsOptions: { maxPayload: 9, perMessageDeflate: true, handshakeTimeout: 5 } })
             new WSC(o3)
             assert.deepStrictEqual(msgs3, [])
+        })
+
+        it('wsOptions內之debug與funLog不讀取、不生效, 警告只依外層之debug與funLog', function() {
+            for (let debug of [undefined, true]) {
+                getOptReader.resetWarned()
+                let outer = []
+                let inner = []
+                let w = tracked({ debug: true, funLog: (m) => inner.push(m), maxPayload: 9 })
+                let { F, opt } = mk({ debug, funLog: (m) => outer.push(m), wsOptions: w.opt })
+                new WSC(opt)
+                assert.deepStrictEqual(w.order, ['maxPayload'])
+                assert.deepStrictEqual(F.instances[0].args[1], { maxPayload: 9 })
+                assert.deepStrictEqual(inner, [])
+                assert.deepStrictEqual(outer, debug === true ? [`${TAG} ${MSG_EXTRA}`] : [])
+            }
+        })
+
+        it('瀏覽器環境: 不讀取opt.wsOptions, 白名單外之鍵於debug時亦不警告', function() {
+            let msgs = []
+            let F = makeFakeAttr()
+            let { opt, order } = tracked({ wsOptions: { headers: {} }, debug: true, funLog: (m) => msgs.push(m) })
+            withBrowserEnv(F.Ctor, () => new WSC(opt))
+            assert.strictEqual(F.instances.length, 1)
+            assert.deepStrictEqual(order, ['debug', 'funLog'])
+            assert.deepStrictEqual(msgs, [])
         })
 
         it('瀏覽器環境: wsOptions給了即忽略(不驗證、不拋錯、不轉交)', function() {
