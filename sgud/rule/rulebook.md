@@ -43,6 +43,7 @@
 - 內層讀取器給`nested: true`: `wsOptions`內之`debug`、`funLog`不讀取、不生效,同其他白名單外之鍵;警告只依外層之`opt.debug`與`opt.funLog`.
 - 白名單外之鍵不轉交(`opt.debug`為true時`rd.warn`,不含鍵名與值);未給之鍵不傳給ws(ws以展開合併選項,傳`undefined`會覆蓋其預設).
 - `maxPayload`、`handshakeTimeout`: 整數1~2147483647(0不收:ws視0為不限;超過2147483647不收:ws以`| 0`處理而溢位);`perMessageDeflate`: 只收布林.`wsOptions`本身非一般物件即拋錯.
+- 注入瀏覽器規範之建構子(原型有`addEventListener`而無`on`,如Node內建之`WebSocket`;綁定函數沿原型鏈讀到同一原型)者整份不轉交(其第2參數為`protocols`),`debug`時警告;無效值仍先拋錯.判不出者(工廠函數、原型讀取即拋錯)照常轉交.
 - 錯誤訊息固定詞彙,如`invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647`.
 
 ## 盤點指令

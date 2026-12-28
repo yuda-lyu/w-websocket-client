@@ -57,6 +57,23 @@ describe('api-wsoptions', function() {
         await rec3.wait('close')
     })
 
+    it('注入Node內建之WebSocket並給wsOptions: 照常連線收發, 不回傳{ error }', async function() {
+        let srv = await startServer({
+            onConnection: (ws) => {
+                ws.on('message', (data) => ws.send(data.toString()))
+            },
+        })
+        let rec = recorder()
+        let wsc = new WSC({ url: srv.url, WebSocket: globalThis.WebSocket, wsOptions: { maxPayload: 1000, handshakeTimeout: 5000 }, ...rec.opt })
+        assert.ok(wsc instanceof globalThis.WebSocket, JSON.stringify(wsc))
+        await rec.wait('open')
+        wsc.send('abc')
+        await rec.wait('message')
+        assert.strictEqual(rec.of('message')[0].args[0], 'abc')
+        wsc.close()
+        await rec.wait('close')
+    })
+
     it('perMessageDeflate: false時握手不提出壓縮擴充, true與未給時提出(ws預設)', async function() {
         let srv = await startServer()
         let offered = async (wsOptions) => {

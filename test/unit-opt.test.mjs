@@ -13,7 +13,7 @@ let MSG_TOKEN = 'invalid opt.token: must be a non-empty well-formed string'
 let MSG_URL = 'invalid opt.url: must be a non-empty string'
 let MSG_WSOPT = 'invalid opt.wsOptions: must be a plain object'
 let MSG_OPT = 'invalid opt: must be a readable object'
-let MSG_EXTRA = 'invalid opt.wsOptions: must be an object with only the keys maxPayload, perMessageDeflate and handshakeTimeout, ignored'
+let MSG_EXTRA = 'invalid opt.wsOptions: must be an object with only the keys maxPayload, perMessageDeflate and handshakeTimeout, other keys are not passed on, ignored'
 let DEF_URL = 'ws://localhost:8080'
 
 
@@ -548,13 +548,59 @@ describe('unit-opt', function() {
             })
         })
 
+        it('注入瀏覽器規範之建構子(原型有addEventListener而無on)者不轉交, debug時警告一次; 有on者照常轉交; 無效仍拋錯', function() {
+            let args = []
+            class Attr extends EventTarget {
+                constructor(...a) {
+                    super()
+                    args.push(a)
+                }
+            }
+            class Both extends Attr {
+                on() {}
+            }
+            let msgs = []
+            let o = { url: 'ws://h:8080', wsOptions: { maxPayload: 9 }, debug: true, funLog: (m) => msgs.push(m) }
+            new WSC({ ...o, WebSocket: Attr })
+            assert.deepStrictEqual(args.pop(), ['ws://h:8080'])
+            assert.deepStrictEqual(msgs, [`${TAG} invalid opt.wsOptions: must be given only with ws or a constructor that takes its options, ignored`])
+            new WSC({ ...o, WebSocket: Both })
+            assert.deepStrictEqual(args.pop(), ['ws://h:8080', { maxPayload: 9 }])
+            new WSC({ ...o, WebSocket: Attr, wsOptions: {} })
+            assert.deepStrictEqual(args.pop(), ['ws://h:8080'])
+            assert.strictEqual(msgs.length, 1)
+            assert.throws(() => new WSC({ ...o, WebSocket: Attr, wsOptions: { maxPayload: 0 } }), /^Error: invalid opt\.wsOptions\.maxPayload: /)
+            //綁定函數: 同原建構子判為瀏覽器規範者
+            new WSC({ ...o, WebSocket: globalThis.EventTarget.bind(null) })
+            new WSC({ ...o, WebSocket: Attr.bind(null) })
+            assert.deepStrictEqual(args.pop(), ['ws://h:8080'])
+            //判不出者(工廠函數、原型讀取即拋錯): 照常轉交
+            let factory = function(...a) {
+                return new Both(...a)
+            }
+            let sealed = new Proxy(Both, {
+                get: (t, k, r) => {
+                    if (k === 'prototype' && r === sealed) {
+                        throw new Error('no prototype')
+                    }
+                    return Reflect.get(t, k)
+                },
+                construct: (t, a) => new Both(...a),
+            })
+            for (let C of [factory, sealed]) {
+                let r = new WSC({ ...o, WebSocket: C })
+                assert.ok(r instanceof Both)
+                assert.deepStrictEqual(args.pop(), ['ws://h:8080', { maxPayload: 9 }])
+            }
+        })
+
         it('白名單外之鍵: debug時以funLog警告一次(不含鍵名與值), 未給debug不警告', function() {
             let msgs = []
             let { opt } = mk({ debug: true, funLog: (m) => msgs.push(m), wsOptions: { closeTimeout: 1, headers: { secret: 'x' }, maxPayload: 9 } })
             new WSC(opt)
             new WSC(opt)
             assert.strictEqual(msgs.length, 1)
-            assert.strictEqual(msgs[0], `${TAG} invalid opt.wsOptions: must be an object with only the keys maxPayload, perMessageDeflate and handshakeTimeout, ignored`)
+            assert.strictEqual(msgs[0], `${TAG} ${MSG_EXTRA}`)
             assert.ok(!/closeTimeout|headers|secret/.test(msgs[0]))
 
             getOptReader.resetWarned()
