@@ -1,7 +1,9 @@
 import assert from 'assert'
+import { inspect } from 'util'
 import WebSocket from 'ws'
 import WSC from '../src/WWebsocketClient.mjs'
 import { useGuard, track, startServer, startHttpServer, startRawServer, freePort, recorder, quiet } from './tools/wsHelper.mjs'
+import { withBrowserEnv } from './tools/fakeWs.mjs'
 
 
 //真ws伺服器(127.0.0.1、port為0): 事件參數與error後必有close(D5、D6、D7、D9、D10)
@@ -305,6 +307,61 @@ describe('api-events', function() {
             assert.deepStrictEqual(calls, [])
             assert.deepStrictEqual(types(rec), ['error', 'close'])
         })
+
+    })
+
+    describe('R12 opt.error收到之錯誤', function() {
+
+        //CLIENTS, 三種建立方式: Node端之ws以.on接; 以屬性接者為瀏覽器環境(以ws充當WebSocket, 其事件物件之target帶網址)與Node內建之WebSocket
+        let CLIENTS = [
+            ['以.on接(ws)', (opt) => new WSC(opt)],
+            ['以屬性接(瀏覽器環境)', (opt) => withBrowserEnv(WebSocket, () => new WSC(opt))],
+            ['以屬性接(Node內建之WebSocket)', (opt) => new WSC({ ...opt, WebSocket: globalThis.WebSocket })],
+        ]
+
+        //SITUATIONS, 連線失敗之情境: 建立該情境而回傳網址; msg為ws之訊息
+        let SITUATIONS = [
+            {
+                name: '連線被拒',
+                url: async () => `ws://127.0.0.1:${await freePort()}`,
+                msg: (url) => `connect ECONNREFUSED ${url.slice('ws://'.length)}`,
+            },
+            {
+                name: '握手401',
+                url: async () => (await startServer({ verifyClient: () => false })).url,
+                msg: () => 'Unexpected server response: 401',
+            },
+        ]
+
+        for (let s of SITUATIONS) {
+            for (let [name, make] of CLIENTS) {
+                it(`${s.name}, ${name}: 恰一個Error, 印出、序列化、訊息與堆疊皆不含權杖`, async function() {
+                    let url = await s.url()
+                    let rec = recorder()
+                    let wsc = track(make({ url, token: TOKEN, ...rec.opt }))
+                    await rec.wait('close')
+                    assert.ok(wsc.url.includes(TOKEN)) //對照: 連線網址確含權杖
+                    assert.strictEqual(rec.count('error'), 1)
+                    let err = rec.of('error')[0].args[0]
+                    assert.ok(err instanceof Error)
+                    for (let [k, v] of Object.entries({
+                        inspect: inspect(err, { depth: 8, showHidden: true }),
+                        json: JSON.stringify(err),
+                        message: err.message,
+                        stack: err.stack,
+                    })) {
+                        assert.strictEqual(typeof v, 'string', k)
+                        assert.ok(!v.includes(TOKEN), `${k} carries token`)
+                    }
+                    if (wsc instanceof WebSocket) {
+                        assert.strictEqual(err.message, s.msg(url)) //主機與埠保留
+                    }
+                    else {
+                        assert.ok(err.message !== '')
+                    }
+                })
+            }
+        }
 
     })
 

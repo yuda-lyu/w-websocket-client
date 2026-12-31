@@ -141,10 +141,10 @@ let wsc = new WSC({
 ### 選項要點
 - `url`:非空字串(`ws:` 或 `wss:` 之絕對網址)。未給(`undefined`、`null`)用預設 `'ws://localhost:8080'`;給了而非非空字串則**同步拋錯**(`invalid opt.url: must be a non-empty string`),不改用預設。為非空字串而無法解析或協定不符者不拋錯,由底層決定,失敗時回傳 `{ error }`;給了 `token` 時相對網址無法解析,同樣回傳 `{ error }`。
 - `token`:未給(`undefined`、`null`)則不附加;給了必須為可經 `encodeURIComponent` 編碼之非空字串,否則**同步拋錯**(`Error`,訊息為固定詞彙、不含傳入之值)。伺服端以 `new URL(req.url, 'http://x').searchParams.get('token')` 即可取得原值;空白編為 `%20`、`+` 編為 `%2B`、`'` 編為 `%27`。
-- `wsOptions`(僅 Node.js 端,瀏覽器端忽略):只轉交白名單 `maxPayload`(1~2147483647 之整數)、`perMessageDeflate`(布林)、`handshakeTimeout`(1~2147483647 之整數毫秒)中**給了**之鍵;兩個整數鍵亦收字串型數字(如 `'500'`),轉為數值後轉交;給了而無效即同步拋錯;白名單外之鍵不轉交(`opt.debug` 為 `true` 時警告)。以 `opt.WebSocket` 注入瀏覽器規範之建構子(如 Node.js 內建之 `WebSocket`)者,這些選項無從使用,整份不轉交(`opt.debug` 為 `true` 時警告)。
+- `wsOptions`(僅 Node.js 端,瀏覽器端忽略):只轉交白名單 `maxPayload`(1~2147483647 之整數)、`perMessageDeflate`(布林)、`handshakeTimeout`(1~2147483647 之整數毫秒)中**給了**之鍵;兩個整數鍵亦收字串型數字(如 `'500'`),轉為數值後轉交;給了而無效即同步拋錯;白名單外之鍵不轉交(`opt.debug` 為 `true` 時警告)。以 `opt.WebSocket` 注入瀏覽器規範之建構子(如 Node.js 內建之 `WebSocket`)者,這些選項無從使用,整份不轉交(含可轉交之鍵時,於 `opt.debug` 為 `true` 時警告)。
 - `binaryType`:`'blob'` 或 `'arraybuffer'`,未給或無效不設。瀏覽器端之原生 `WebSocket` 會設定;Node.js 端預設之 `ws` 忽略;以 `opt.WebSocket` 注入而實例沒有 `on` 函數者(如 Node.js 內建之 `WebSocket`),在 Node.js 端同樣會設定。
 - `WebSocket`:可注入之建構子(函數),供測試或特殊環境;未給用 `ws`(Node.js)或原生 `WebSocket`(瀏覽器)。
-- 回呼 `open`、`close`、`message`、`error`:建立時讀一次,非函數視為未給;`message(data, isBinary)`、`close(code, reason)`(`reason` 一律為字串)。
+- 回呼 `open`、`close`、`message`、`error`:建立時讀一次,非函數視為未給;`message(data, isBinary)`、`close(code, reason)`(`reason` 一律為字串)。`error(err)` 之 `err` 一律為 `Error`:Node.js 端為 `ws` 之錯誤;瀏覽器端與以 `opt.WebSocket` 注入而實例沒有 `on` 函數者,為由 `error` 事件之 `message` 另建之 `Error`,訊息內之 `token` 與網址之其他查詢值、帳密以 `***` 取代(主機保留),事件沒有 `message` 者(瀏覽器不提供原因)訊息為 `WebSocket error`。
 - `debug`、`funLog`:`debug` 恰為 `true` 時,無效而改用預設之鍵與未宣告之鍵以 `funLog` 警告(未給則 `console.warn`),不含傳入之值;同一則警告每個行程只輸出一次,不同實例合計。`token`、`wsOptions`、`url` 無效而拋錯時不輸出任何警告。
 - `opt` 只讀、不被改寫(凍結物件亦可);建立後再改 `opt` 不影響已建立之連線。
 
@@ -152,6 +152,12 @@ let wsc = new WSC({
 `error` 之後本套件**不再自行呼叫 `close()`**。連線被拒、HTTP 401、非預期之 HTTP 回應、伺服器送出遮罩框、超過 `maxPayload`、無效 UTF-8、`handshakeTimeout` 逾時等路徑,皆為 `error` 一次、之後 `close` 恰一次(關閉碼多為 `1006`);需要重連者請於 `close` 回呼處理。
 
 ## Breaking changes
+### 晚於 1.0.125 之版本
+1. **瀏覽器端與以 `opt.WebSocket` 注入而實例沒有 `on` 函數者,`error` 回呼收到 `Error`**
+   - 改前:收到 `error` 事件物件。
+   - 改後:收到由事件之 `message` 另建之 `Error`(訊息內之 `token` 與網址之其他查詢值、帳密以 `***` 取代;事件沒有 `message` 者為 `WebSocket error`),與 Node.js 端同為 `Error`。
+   - 使用端:改讀 `err.message`;不能再由 `err` 取得 `type`、`target` 等事件屬性,需要 WebSocket 實例者用本套件之回傳值。
+
 ### 晚於 1.0.124 之版本
 1. **以 `opt.WebSocket` 注入瀏覽器規範之建構子並給 `wsOptions` 者,照常建立連線**
    - 改前:`wsOptions` 被當成該建構子之第 2 參數(`protocols`),回傳 `{ error }`。

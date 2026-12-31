@@ -569,11 +569,21 @@ describe('unit-opt', function() {
             new WSC({ ...o, WebSocket: Attr, wsOptions: {} })
             assert.deepStrictEqual(args.pop(), ['ws://h:8080'])
             assert.strictEqual(msgs.length, 1)
+            getOptReader.resetWarned() //每鍵每行程只警告一次, 須清除其紀錄才驗得出空物件不警告
+            new WSC({ ...o, WebSocket: Attr, wsOptions: {} })
+            assert.deepStrictEqual(args.pop(), ['ws://h:8080'])
+            assert.strictEqual(msgs.length, 1)
             assert.throws(() => new WSC({ ...o, WebSocket: Attr, wsOptions: { maxPayload: 0 } }), /^Error: invalid opt\.wsOptions\.maxPayload: /)
-            //綁定函數: 同原建構子判為瀏覽器規範者
-            new WSC({ ...o, WebSocket: globalThis.EventTarget.bind(null) })
+            //綁定函數: 沒有自有之prototype, 讀到的是父類別者(此處為EventTarget之prototype), 故同樣判得出
             new WSC({ ...o, WebSocket: Attr.bind(null) })
             assert.deepStrictEqual(args.pop(), ['ws://h:8080'])
+            //綁定函數而父類別沒有addEventListener者: 判不出, 照常轉交
+            let Plain = function(...a) {
+                args.push(a)
+            }
+            Plain.prototype.addEventListener = () => {}
+            new WSC({ ...o, WebSocket: Plain.bind(null) })
+            assert.deepStrictEqual(args.pop(), ['ws://h:8080', { maxPayload: 9 }])
             //判不出者(工廠函數、原型讀取即拋錯): 照常轉交
             let factory = function(...a) {
                 return new Both(...a)

@@ -2,7 +2,7 @@
 
 本檔記錄當前已開發功能之最新狀態(只記現況,過程寫入`sgud/exp/experience.md`),與`sgud/rule/rulebook.md`(藍圖)比對即知尚未做到者.接續工作先讀本檔.
 
-## 功能現況(對應規則帳本R1~R11)
+## 功能現況(對應規則帳本R1~R12)
 | 功能 | 狀態 | 規則 | 測試檔 |
 |---|---|---|---|
 | opt讀取(每鍵一次、不寫回、凍結opt可用、回呼以isfun讀;嚴格鍵先判、警告後出,`debug`與`funLog`最後讀) | 已做 | R1 | `test/unit-opt.test.mjs`, `test/unit-source-scan.test.mjs` |
@@ -11,6 +11,7 @@
 | wsOptions白名單(Node端) | 已做 | R4 | `test/unit-opt.test.mjs`, `test/api-wsoptions.test.mjs` |
 | `message(data, isBinary)`、`close(code, reason)`(reason含他realm之`ArrayBuffer`) | 已做 | R5,R6 | `test/unit-events.test.mjs`, `test/api-events.test.mjs` |
 | error之後不強制close(13條失敗路徑皆error一次、close恰一次;連線建立後伺服端中斷socket為無error、close一次) | 已做 | R7 | `test/api-events.test.mjs` |
+| `opt.error`一律收到`Error`(以屬性接者由事件之`message`另建並遮罩,不交出事件物件) | 已做 | R12 | `test/unit-events.test.mjs`, `test/api-events.test.mjs` |
 | binaryType、注入建構子、事件接線規則 | 已做 | R8,R9 | `test/unit-opt.test.mjs`, `test/unit-events.test.mjs` |
 | 回傳值(同步實例或`{ error }`)、無console輸出 | 已做 | R10,R11 | `test/unit-opt.test.mjs`, `test/unit-source-scan.test.mjs` |
 
@@ -24,12 +25,19 @@
 - `dist/`、`docs/`由發布流程產出,本輪未更新(使用`dist`者須待發布).
 
 ## 驗證
-- 現行版本1.0.124(`ws` 8.23.4、`wsemi` 1.9.129);晚於1.0.124之改動見下列ws1501.
-- 測試: 6檔111案,`npm test`全綠;eslint 0錯誤.
+- 現行版本1.0.125(`ws` 8.23.4、`wsemi` 1.9.133);晚於1.0.125之改動見下列sh2053.
+- 測試: 6檔119案,`npm test`全綠;eslint 0錯誤.
 - wsc1022(2026-12修正輪)之驗證,wc1742未重做者:
   - 機械變異(主控之mutcheck,測試指向6檔、`--bail`): 240項被殺232、存活8、無效1;8項存活皆等價(見`experience.md`〈機械變異〉);另自訂變異30項全殺.
   - 真瀏覽器(無頭)35項檢查全過.
   - 下游預跑見下〈下游預跑(wsc1022)〉.
+
+### sh2053(2026-12-31)
+- 以屬性接事件者(瀏覽器,或`opt.WebSocket`沒有`on`者)之`error`回呼改收`Error`(R12);`wsOptions`整份不轉交之警告只在含可轉交之鍵時輸出,行為不變,文件補明.
+- 連線被拒與握手401,各以三種建立方式(以`.on`接、瀏覽器環境以屬性接、Node內建之`WebSocket`)實連本機伺服器: 印出、序列化、訊息與堆疊皆不含權杖.
+- 改前之`src`下`unit-events`3案與`api-events`以屬性接之4案轉紅,以`.on`接之2案為釘住之現行行為;改動行之機械變異32項,首輪存活2項(以查詢起首之相對網址),補案後皆轉紅;逐條改回舊寫法4/4轉紅.
+- 下游: w-comor-websocket以改後之本套件`src`跑其既有測試,836案全綠.
+- 未做: 真瀏覽器(瀏覽器之`error`事件沒有`message`,走固定文字之分支,以替身驗).
 
 ### ws1501(2026-12-29)
 - 注入瀏覽器規範之建構子並給`wsOptions`者照常連線(改前回傳`{ error }`);白名單外之鍵之警告寫明「不轉交」;`isEncodable`改用wsemi `chkOrmStr`(孤立代理碼元之判定不再自寫);README與JSDoc補`'`編為`%27`、警告每個行程只輸出一次.

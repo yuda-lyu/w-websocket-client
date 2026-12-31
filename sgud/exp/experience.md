@@ -29,7 +29,7 @@
 
 ### 真瀏覽器驗證(無視窗)
 - 以Playwright自帶之headless shell(不開安裝版Chrome/Edge)、本機伺服器、rollup把`src`打成iife後載入頁面;一次啟動、每案新頁面.35項檢查全過,含:五條失敗路徑各error一次、close一次、碼1006;`binaryType`之blob/arraybuffer;token往返;`wsOptions`被忽略;無效token同步拋錯;含片段之網址回`{ error }`.
-- 瀏覽器端失敗路徑之`error`事件為無細節之`Event`,`close`之`code`在握手失敗時為1006.
+- 瀏覽器端失敗路徑之`error`事件為無細節之`Event`(本套件交給使用端者為固定文字之`Error`,見帳本R12),`close`之`code`在握手失敗時為1006.
 
 ### 機械變異(主控之mutcheck)與等價之處置
 - 測試經`mocha --parallel`時,首輪未加`--bail`:被變異拖成懸置之案(等`open`事件)逐項逾時(各約33秒),整輪不收斂;加`--bail --test-timeout 12000`後240餘項於約4分鐘跑完.自訂變異(`--custom`)亦同.

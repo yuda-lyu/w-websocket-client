@@ -8,6 +8,8 @@ import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import isab from 'wsemi/src/isab.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
+import maskDiagErr from 'wsemi/src/maskDiagErr.mjs'
 
 
 //DEF_URL, 預設網址
@@ -28,6 +30,10 @@ let WS_KEYS = ['maxPayload', 'perMessageDeflate', 'handshakeTimeout']
 
 //INT_MAX, maxPayload與handshakeTimeout之上限: ws以| 0轉為32位元整數(maxPayload超過即溢位為負數而變成不限), 計時值亦不得超過計時器之上限
 let INT_MAX = 2147483647
+
+
+//MSG_ERROR, error事件沒有訊息時(瀏覽器不提供原因)之固定文字
+let MSG_ERROR = 'WebSocket error'
 
 
 //isEncodable, 須為可經encodeURIComponent編碼之非空字串(含孤立之代理碼元者無法編碼, 會拋URIError)
@@ -83,6 +89,24 @@ function pick(ev, key) {
         return ev[key]
     }
     return undefined
+}
+
+
+//getUrlSecrets, 由連線網址導出遮罩清單, 每個查詢值(含token)皆視為秘密; 沒有帳密者只給查詢部分: 給整串時wsemi把主機亦列為秘密, 訊息內之主機會一併遮去
+function getUrlSecrets(url) {
+    let i = url.indexOf('?')
+    let query = i >= 0 ? url.slice(i) : ''
+    return getDiagSecrets({ urls: url.includes('@') ? url : query }, { queryValues: 'all' })
+}
+
+
+//genErrFromEvent, 由error事件之message另建遮罩後之Error: 事件物件之target可取得含token之網址, 不可交給使用端; 沒有訊息者為固定文字(套件自身之詞彙, 不經遮罩)
+function genErrFromEvent(ev, url) {
+    let msg = pick(ev, 'message')
+    if (!isestr(msg)) {
+        return new Error(MSG_ERROR)
+    }
+    return maskDiagErr(new Error(msg), getUrlSecrets(url))
 }
 
 
@@ -148,8 +172,8 @@ function readWsOptions(rds) {
  * @param {Function} [opt.open] 輸入監聽open函數，格式為()=>{}，建立時讀一次，非函數視為未給
  * @param {Function} [opt.close] 輸入監聽close函數，格式為(code, reason)=>{}，code為數字之關閉碼(未帶關閉碼為1005，異常結束為1006)，reason為字串(Node端之Buffer以UTF-8轉字串)，建立時讀一次，非函數視為未給
  * @param {Function} [opt.message] 輸入監聽message函數，格式為(data, isBinary)=>{}，isBinary為是否為二進位框(Node端取ws之isBinary，瀏覽器端為資料型別非字串)，data原樣傳出，建立時讀一次，非函數視為未給
- * @param {Function} [opt.error] 輸入監聽error函數，格式為(err)=>{}，Node端為ws之Error，瀏覽器端為error事件物件，建立時讀一次，非函數視為未給; 之後不由本函數強制close()
- * @param {Object} [opt.wsOptions] 輸入轉交給ws之選項(只在Node端有作用，瀏覽器端之WebSocket無此類選項，給了即忽略；以opt.WebSocket注入瀏覽器規範之建構子者，如Node內建之WebSocket，亦不轉交，opt.debug為true時警告)，須為一般物件；只轉交白名單maxPayload、perMessageDeflate、handshakeTimeout中給了之鍵(未給之鍵用ws之預設)，白名單外之鍵不轉交(opt.debug為true時警告); 給了而無效拋Error(訊息如'invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647')
+ * @param {Function} [opt.error] 輸入監聽error函數，格式為(err)=>{}，err一律為Error：Node端為ws之Error；瀏覽器端與以opt.WebSocket注入而實例無on函數者，為由error事件之message另建之Error，訊息內之token與網址之其他查詢值、帳密以'***'取代，事件沒有message者(瀏覽器不提供原因)訊息為'WebSocket error'。建立時讀一次，非函數視為未給; 之後不由本函數強制close()
+ * @param {Object} [opt.wsOptions] 輸入轉交給ws之選項(只在Node端有作用，瀏覽器端之WebSocket無此類選項，給了即忽略；以opt.WebSocket注入瀏覽器規範之建構子者，如Node內建之WebSocket，亦不轉交，含可轉交之鍵時於opt.debug為true時警告)，須為一般物件；只轉交白名單maxPayload、perMessageDeflate、handshakeTimeout中給了之鍵(未給之鍵用ws之預設)，白名單外之鍵不轉交(opt.debug為true時警告); 給了而無效拋Error(訊息如'invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647')
  * @param {Number} [opt.wsOptions.maxPayload] 輸入單一訊息大小上限(位元組)，須為1至2147483647之整數(字串型數字依wsemi iseint轉為數值)；ws預設為104857600(100 MiB)，超過即由ws送出1009關閉連線(伺服端所見為1009; 用戶端先error、其後close事件之code為1006); 不收0(ws視為不限)與超過2147483647者(ws以32位元整數處理而溢位變成不限)
  * @param {Boolean} [opt.wsOptions.perMessageDeflate] 輸入是否啟用壓縮擴充，只收布林(物件形式不收)；ws預設為true
  * @param {Number} [opt.wsOptions.handshakeTimeout] 輸入握手逾時毫秒，須為1至2147483647之整數(字串型數字依wsemi iseint轉為數值)；ws預設不逾時，逾時以Error('Opening handshake has timed out')觸發error並close
@@ -257,7 +281,7 @@ function WWebsocketClient(opt) {
     }
 
 
-    //wsOptions只交給ws(或注入之同類建構子)
+    //wsOptions只交給ws(或注入之同類建構子); 沒有可轉交之鍵者(wsOptions為null)無事可警告
     if (wsOptions !== null && isAttrCtor(MixWS)) {
         wsOptions = null
         rd.warn('wsOptions', 'given only with ws or a constructor that takes its options')
@@ -265,8 +289,11 @@ function WWebsocketClient(opt) {
 
 
     //WebSocket, 網址傳token參數作為識別使用者; 未給token時網址原樣交給建構子
+    let u = url
     try {
-        let u = token === undefined ? url : joinToken(url, token)
+        if (token !== undefined) {
+            u = joinToken(url, token)
+        }
         wsc = wsOptions === null ? new MixWS(u) : new MixWS(u, wsOptions)
     }
     catch (err) {
@@ -331,7 +358,7 @@ function WWebsocketClient(opt) {
             fClose(pick(ev, 'code'), reasonStr(pick(ev, 'reason')))
         }
         wsc.onerror = function(ev) {
-            fError(ev)
+            fError(genErrFromEvent(ev, u))
         }
     }
     else {

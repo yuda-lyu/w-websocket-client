@@ -103,13 +103,46 @@ describe('unit-events', function() {
             assert.deepStrictEqual(rec.of('close').map((e) => e.args), [[4000, 'abc'], [4001, '']])
         })
 
-        it('error: 原樣交出事件物件, 且不強制呼叫close()', function() {
+        it('error: 由事件之message另建Error, 不交出事件物件, 且不強制呼叫close()', function() {
             let { rec, inst } = setup()
-            let ev = { type: 'error' }
+            let ev = { type: 'error', message: 'connect ECONNREFUSED 127.0.0.1:1', target: { url: 'x' }, error: new Error('inner') }
             inst.onerror(ev)
             assert.strictEqual(rec.count('error'), 1)
-            assert.ok(rec.of('error')[0].args[0] === ev)
+            assert.strictEqual(rec.of('error')[0].args.length, 1)
+            let err = rec.of('error')[0].args[0]
+            assert.ok(err instanceof Error)
+            assert.strictEqual(err.message, 'connect ECONNREFUSED 127.0.0.1:1')
+            assert.deepStrictEqual(Object.getOwnPropertyNames(err).sort(), ['message', 'stack'])
             assert.deepStrictEqual(inst.closes, [])
+        })
+
+        it('error: 事件沒有非空字串之message者為固定文字(不經遮罩, 權杖恰為其字樣時亦不變)', function() {
+            let { rec, inst } = setup({ url: 'ws://h.example:1/', token: 'WebSocket' })
+            let evs = [{ type: 'error' }, { message: '' }, { message: undefined }, { message: 123 }, { message: { a: 1 } }, {}, null, undefined, 'WebSocket']
+            for (let ev of evs) {
+                inst.onerror(ev)
+            }
+            assert.deepStrictEqual(rec.of('error').map((e) => [e.args[0] instanceof Error, e.args[0].message]), evs.map(() => [true, 'WebSocket error']))
+        })
+
+        it('error: 訊息內之權杖與網址之其他查詢值、帳密皆遮罩, 主機與路徑保留', function() {
+            let tok = 'fake token+1/中'
+            for (let [url, msg, expected] of [
+                ['ws://h.example:1/api?sig=Zx81qLm', (u) => `can not connect ${u} (h.example:1)`, 'can not connect ws://h.example:1/api*** (h.example:1)'],
+                ['ws://h.example:1/api?sig=Zx81qLm', () => `sig Zx81qLm token ${tok} ${encodeURIComponent(tok)} end`, 'sig *** token *** *** end'],
+                ['ws://user1:pw-secret-1@h.example:1/api', () => 'pw-secret-1 at h.example:1', '*** at h.example:1'],
+            ]) {
+                let { rec, inst } = setup({ url, token: tok })
+                inst.onerror({ message: msg(inst.args[0]) })
+                assert.strictEqual(rec.of('error')[0].args[0].message, expected)
+            }
+
+            //未給token者, 網址原有之查詢值亦遮; 網址原樣交給建構子, 故含以查詢起首之相對網址(瀏覽器可接受)
+            for (let url of ['ws://h.example:1/?k=own-query-token', '?k=own-query-token']) {
+                let { rec, inst } = setup({ url })
+                inst.onerror({ message: 'x own-query-token y' })
+                assert.strictEqual(rec.of('error')[0].args[0].message, 'x *** y')
+            }
         })
 
         it('瀏覽器環境之實例即使有on函數仍以屬性接線(以worker_threads模擬Web Worker者, 文字框須維持字串)', function() {

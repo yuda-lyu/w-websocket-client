@@ -19,6 +19,7 @@
 | R8 | `opt.binaryType`用`rd.enum`: `blob`/`arraybuffer`,未給或無效不設;只對以屬性接線之實例設定(R9),以`.on`接線者(Node端之`ws`)忽略 | `unit-opt.test.mjs`(D8), `unit-events.test.mjs` |
 | R9 | `opt.WebSocket`為可注入之建構子(函數);瀏覽器環境一律以屬性接線(`onopen`等),非瀏覽器環境實例有`on`函數則用`.on`否則屬性 | `unit-opt.test.mjs`(D9), `unit-events.test.mjs` |
 | R10 | 回傳值不變: 同步之WebSocket實例,或建構失敗時`{ error: 'can not new MixWS' }`(不附原生錯誤) | `unit-opt.test.mjs`(D10), `api-events.test.mjs`(D9/D10) |
+| R12 | `opt.error`收到者一律為`Error`:以`.on`接者為`ws`之錯誤原樣;以屬性接者(瀏覽器,或`opt.WebSocket`沒有`on`者)由事件之`message`另建並遮罩,不交出事件物件,見下 | `unit-events.test.mjs`(error三案), `api-events.test.mjs`(R12) |
 | R11 | 原始碼不輸出console(診斷只經`getOptReader`之`funLog`/`console.warn`且不含傳入之值);拋出之錯誤訊息不回顯傳入之值(token、wsOptions、url) | `unit-source-scan.test.mjs`, `unit-opt.test.mjs`(D11), `api-url-token.test.mjs`(noLeak) |
 
 ### R1 讀取順序(出處: 跨套件規格〈輸入參數之檢測機制〉V11、V17與§11〈連線目標之 opt 比照〉)
@@ -43,8 +44,14 @@
 - 內層讀取器給`nested: true`: `wsOptions`內之`debug`、`funLog`不讀取、不生效,同其他白名單外之鍵;警告只依外層之`opt.debug`與`opt.funLog`.
 - 白名單外之鍵不轉交(`opt.debug`為true時`rd.warn`,不含鍵名與值);未給之鍵不傳給ws(ws以展開合併選項,傳`undefined`會覆蓋其預設).
 - `maxPayload`、`handshakeTimeout`: 整數1~2147483647(0不收:ws視0為不限;超過2147483647不收:ws以`| 0`處理而溢位);`perMessageDeflate`: 只收布林.`wsOptions`本身非一般物件即拋錯.
-- 注入瀏覽器規範之建構子(原型有`addEventListener`而無`on`,如Node內建之`WebSocket`;綁定函數沿原型鏈讀到同一原型)者整份不轉交(其第2參數為`protocols`),`debug`時警告;無效值仍先拋錯.判不出者(工廠函數、原型讀取即拋錯)照常轉交.
+- 注入瀏覽器規範之建構子(原型有`addEventListener`而無`on`,如Node內建之`WebSocket`)者整份不轉交(其第2參數為`protocols`),含可轉交之鍵時於`debug`警告(空物件或只含白名單外之鍵者沒有可轉交之鍵,無此警告;白名單外之鍵另依上述警告);無效值仍先拋錯.判不出者(工廠函數、原型讀取即拋錯)照常轉交.綁定函數沒有自有之`prototype`,讀到的是原建構子之父類別者:Node內建之`WebSocket`與繼承`EventTarget`者判得出;不繼承`EventTarget`者判不出;繼承前兩者而另加`on`者誤判為瀏覽器規範(選項不轉交,`debug`時警告),使用端給原建構子即可.
 - 錯誤訊息固定詞彙,如`invalid opt.wsOptions.maxPayload: must be an integer from 1 to 2147483647`.
+
+### R12 opt.error收到之錯誤(出處: 跨套件規格〈診斷輸出與遮罩〉D1、D3)
+- 事件物件之`target`可取得含token之網址,`console.log(err)`即印出,故以屬性接者不交出事件物件,亦不附於另建之Error(`cause`等).
+- 另建者只取事件之`message`(`genErrFromEvent`),以wsemi `maskDiagErr`配`getDiagSecrets(…, { queryValues: 'all' })`遮罩;遮罩不得自寫.事件沒有非空字串之`message`者為固定文字`WebSocket error`,不經遮罩(固定文字挖空會反推權杖).
+- 主機保留供查連線位址(與`.on`分支之`connect ECONNREFUSED 主機:埠`相同):`getDiagSecrets`對沒有帳密之網址把主機亦列為秘密,故只給查詢部分(`getUrlSecrets`);網址含`@`者給整串(帳密須遮).
+- 已知:權杖不足4字元者依wsemi之下限不單獨遮罩(整段查詢仍遮).
 
 ## 盤點指令
 ```
@@ -54,6 +61,8 @@ git grep -nE "^[^*/]*(console\.|\.close\()" -- src
 git grep -nE "^[^*/]*\bopt\b" -- src/WWebsocketClient.mjs
 # R1、R4 讀取器全集(只應見3行: rw與rds給nested, rd給keys與known)
 git grep -nE "^[^*/]*getOptReader\(" -- src
+# R12 交給error回呼之處(只應見2行: 以屬性接者經genErrFromEvent, 以.on接者原樣)
+git grep -nE "^[^*/]*\bfError\((err|gen)" -- src
 # R6 不以instanceof判型(無輸出即合規)
 git grep -nE "^[^*/]*\binstanceof\b" -- src
 # 以AST核對console與opt之取用(含盲點寫法: 別名、解構、括號內取用)
@@ -68,5 +77,6 @@ node node_modules/mocha/bin/mocha.js test/unit-source-scan.test.mjs --timeout 18
 - 未涵蓋(留待另案): 壓縮解壓錯誤(需協商perMessageDeflate之伺服端)、重導向分支(本套件之白名單不轉交`followRedirects`)、`finishRequest`、送出端(sender)錯誤.
 
 ## 破壞性變更紀錄
+- 晚於1.0.125(修正輪sh2053): R12生效,以屬性接者之`error`回呼由收到事件物件改為收到`Error`.對使用端之影響見`README.md`〈Breaking changes〉.
 - 晚於1.0.123(修正輪wc1742): R2之`url`給了而無效由改用預設改為同步拋錯;R1之警告改於嚴格鍵皆有效後才輸出.對使用端之影響見`README.md`〈Breaking changes〉.
 - 2026-12(修正輪wsc1022,依審計W5/W12/W16~W21): R1~R11一併生效;對使用端之影響逐條見`README.md`〈Breaking changes〉.
